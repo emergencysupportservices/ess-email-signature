@@ -16,7 +16,11 @@ Usage:
 
 Writes shared slices to common/ and the person's slices plus signature.html to
 people/<slug>/. Don't rename, move or delete published files: live signatures
-load them from this repo's raw URLs.
+load them from this repo through jsDelivr (raw.githubusercontent.com drops some
+image loads). jsDelivr can take up to 12 hours to show a changed file.
+
+Shared inbox cards: put "|" in --name to break it over two lines, --slug to set
+the folder, and leave out --cell to show the main number only.
 """
 import argparse
 import os
@@ -25,7 +29,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ART = os.path.join(REPO, "art")
-RAW = os.environ.get("ESS_SIG_RAW", "https://raw.githubusercontent.com/emergencysupportservices/ess-email-signature/main")
+RAW = os.environ.get("ESS_SIG_RAW", "https://cdn.jsdelivr.net/gh/emergencysupportservices/ess-email-signature@main")
 K = 2  # stored at 2x, shown at 1x
 
 SKY = (209, 235, 248)       # card background
@@ -85,9 +89,15 @@ def draw_card(name, title, cell, email):
     d = ImageDraw.Draw(img)
     # name, shrunk to fit its column if needed
     size = 24
-    while size > 16 and d.textlength(name, font=f(F_NAME, size)) / K > NAME_W - 26:
+    parts = name.split("|")
+    while size > 16 and max(d.textlength(p, font=f(F_NAME, size)) for p in parts) / K > NAME_W - 26:
         size -= 1
-    if title:
+    if len(parts) > 1:
+        gap = round(size * 1.25)
+        for i, p in enumerate(parts):
+            y = 69 + (i - (len(parts) - 1) / 2) * gap
+            d.text((20 * K, y * K), p, font=f(F_NAME, size), fill=NAME, anchor="lm")
+    elif title:
         d.text((20 * K, 62 * K), name, font=f(F_NAME, size), fill=NAME, anchor="ls")
         d.text((20 * K, 82 * K), title, font=f(F_TEXT, 12), fill=TEXT, anchor="ls")
     else:
@@ -153,10 +163,11 @@ def table(width, rows):
             + "".join(rows) + '</tbody></table>')
 
 
-def build(name, email, cell=None, title=None):
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+def build(name, email, cell=None, title=None, slug=None):
+    slug = slug or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     card, d = draw_card(name, title, cell, email)
     sx = split_x(d)
+    name = name.replace("|", " ")
     common = {
         "logo": save(crop(card, LOGO_X, 0, LOGO_W, TOP_H), "common/logo-block.png"),
         "top": save(crop(card, COL_X, 0, COL_W, ROWS["phone"][0]), "common/lines-top.png"),
@@ -179,6 +190,8 @@ def build(name, email, cell=None, title=None):
     name_rel = save(crop(card, 0, 0, NAME_W, TOP_H), f"people/{slug}/name.png")
     email_rel = save(crop(card, COL_X, ey0, COL_W, ey1 - ey0), f"people/{slug}/email.png")
     alt_name = f"{name}, {title} | Emergency Support Services" if title else f"{name} | Emergency Support Services"
+    if name == "Emergency Support Services":
+        alt_name = name
     lines = table(COL_W, [
         "<tr>" + td(img_tag(common["top"], COL_W, py0, "")) + "</tr>",
         "<tr>" + phone_row + "</tr>",
@@ -206,5 +219,6 @@ if __name__ == "__main__":
     ap.add_argument("--email", required=True)
     ap.add_argument("--cell")
     ap.add_argument("--title")
+    ap.add_argument("--slug")
     a = ap.parse_args()
-    print("people/" + build(a.name, a.email, a.cell, a.title) + "/signature.html")
+    print("people/" + build(a.name, a.email, a.cell, a.title, a.slug) + "/signature.html")

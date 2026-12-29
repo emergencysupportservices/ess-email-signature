@@ -20,4 +20,8 @@ python3 tools/make_card.py --name "First Last" --email first@firesupport.com --c
 
 Add `--title "Job Title"` to show a title under the name.
 
-Don't rename, move or delete files here: live email signatures load them from this repo's raw URLs.
+Shared inbox cards (`people/ess-main`, `people/ess-dispatch`, `people/ess-finance`) hold only the image slices; their HTML is kept in the private ESS knowledge base.
+
+The signatures load these images through jsDelivr (`https://cdn.jsdelivr.net/gh/emergencysupportservices/ess-email-signature@main/...`). A changed image can take up to 12 hours to show there.
+
+Don't rename, move or delete files here: live email signatures load them.
