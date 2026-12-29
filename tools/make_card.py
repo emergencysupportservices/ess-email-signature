@@ -20,7 +20,8 @@ load them from this repo through jsDelivr (raw.githubusercontent.com drops some
 image loads). jsDelivr can take up to 12 hours to show a changed file.
 
 Shared inbox cards: put "|" in --name to break it over two lines, --slug to set
-the folder, and leave out --cell to show the main number only.
+the folder, and leave out --cell to show the main number only. --order adds the
+24/7 ordering line above the main number, both labeled.
 """
 import argparse
 import os
@@ -55,6 +56,7 @@ COL_X = 384          # lines column
 COL_W = W - COL_X
 ICON_X = 387         # icon column inside the lines column
 TEXT_X = 408
+ORDER_ROWS = {"order": (0, 31), "phone": (31, 52), "email": (52, 73), "web": (73, 94), "addr": (94, TOP_H)}
 ROWS = {"phone": (24, 47), "email": (47, 71), "web": (71, 94), "addr": (94, TOP_H)}
 
 
@@ -84,7 +86,7 @@ def line(d, y_mid, text, fnt):
     d.text((TEXT_X * K, y_mid * K), text, font=fnt, fill=TEXT, anchor="lm")
 
 
-def draw_card(name, title, cell, email):
+def draw_card(name, title, cell, email, order=None):
     img = Image.new("RGBA", (W * K, H * K), SKY + (255,))
     d = ImageDraw.Draw(img)
     # name, shrunk to fit its column if needed
@@ -110,12 +112,22 @@ def draw_card(name, title, cell, email):
     img.paste(lg, ((LOGO_X + (LOGO_W - lw) // 2) * K, 20 * K), lg)
     # lines with their icons
     ft = f(F_TEXT, 12)
-    paste_art(img, "phone.png", 16, 17, ICON_X, 28)
-    line(d, 36, f"{MAIN} | {cell}" if cell else MAIN, ft)
-    paste_art(img, "email.png", 16, 17, ICON_X, 51)
-    line(d, 59, email, ft)
-    paste_art(img, "link.png", 16, 13, ICON_X, 76)
-    line(d, 82, WEB, ft)
+    if order:
+        paste_art(img, "phone.png", 16, 17, ICON_X, 12)
+        line(d, 20, f"24/7 Ordering {order}", ft)
+        paste_art(img, "phone.png", 16, 17, ICON_X, 33)
+        line(d, 41, f"Main office {MAIN}", ft)
+        paste_art(img, "email.png", 16, 17, ICON_X, 54)
+        line(d, 62, email, ft)
+        paste_art(img, "link.png", 16, 13, ICON_X, 77)
+        line(d, 83, WEB, ft)
+    else:
+        paste_art(img, "phone.png", 16, 17, ICON_X, 28)
+        line(d, 36, f"{MAIN} | {cell}" if cell else MAIN, ft)
+        paste_art(img, "email.png", 16, 17, ICON_X, 51)
+        line(d, 59, email, ft)
+        paste_art(img, "link.png", 16, 13, ICON_X, 76)
+        line(d, 82, WEB, ft)
     paste_art(img, "location.png", 16, 22, ICON_X, 101)
     line(d, 105, ADDR[0], ft)
     line(d, 121, ADDR[1], ft)
@@ -163,9 +175,11 @@ def table(width, rows):
             + "".join(rows) + '</tbody></table>')
 
 
-def build(name, email, cell=None, title=None, slug=None):
+def build(name, email, cell=None, title=None, slug=None, order=None):
     slug = slug or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-    card, d = draw_card(name, title, cell, email)
+    card, d = draw_card(name, title, cell, email, order)
+    if order:
+        return build_order(card, name.replace("|", " "), email, order, slug)
     sx = split_x(d)
     name = name.replace("|", " ")
     common = {
@@ -213,6 +227,35 @@ def build(name, email, cell=None, title=None, slug=None):
     return slug
 
 
+def build_order(card, name, email, order, slug):
+    """Card with the ordering line: its own line slices, the shared logo, address and scene."""
+    def part(key, fname):
+        y0, y1 = ORDER_ROWS[key]
+        return save(crop(card, COL_X, y0, COL_W, y1 - y0), f"people/{slug}/{fname}.png"), y1 - y0
+    name_rel = save(crop(card, 0, 0, NAME_W, TOP_H), f"people/{slug}/name.png")
+    rows = []
+    for key, fname, alt, href in [
+            ("order", "line-order", "24/7 Ordering " + order, tel(order)),
+            ("phone", "line-main", "Main office " + MAIN, tel(MAIN)),
+            ("email", "line-email", "Email " + email, "mailto:" + email),
+            ("web", "line-web", WEB, WEB_URL)]:
+        rel, h = part(key, fname)
+        rows.append("<tr>" + td(img_tag(rel, COL_W, h, alt, href)) + "</tr>")
+    rows.append("<tr>" + td(img_tag("common/address.png", COL_W, ROWS["addr"][1] - ROWS["addr"][0],
+                                     "Mailing address " + " ".join(ADDR))) + "</tr>")
+    html = table(W, [
+        "<tr>" + td(img_tag(name_rel, NAME_W, TOP_H, f"{name} | Emergency Support Services"))
+        + td(img_tag("common/logo-block.png", LOGO_W, TOP_H, "Emergency Support Services", WEB_URL))
+        + td(table(COL_W, rows), "vertical-align:top;") + "</tr>",
+        '<tr><td colspan="3" style="padding:0;line-height:0;font-size:0;">'
+        + img_tag("common/mountains.png", W, MTN_H, "", WEB_URL) + "</td></tr>",
+    ])
+    with open(os.path.join(REPO, f"people/{slug}/signature.html"), "w") as fh:
+        fh.write(html)
+    card.save(os.path.join(REPO, f"people/{slug}/preview.png"))
+    return slug
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
@@ -220,5 +263,6 @@ if __name__ == "__main__":
     ap.add_argument("--cell")
     ap.add_argument("--title")
     ap.add_argument("--slug")
+    ap.add_argument("--order")
     a = ap.parse_args()
-    print("people/" + build(a.name, a.email, a.cell, a.title, a.slug) + "/signature.html")
+    print("people/" + build(a.name, a.email, a.cell, a.title, a.slug, a.order) + "/signature.html")
